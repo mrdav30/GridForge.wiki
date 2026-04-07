@@ -105,29 +105,17 @@ using System;
 using FixedMathSharp;
 using GridForge.Grids;
 using GridForge.Spatial;
-using SwiftCollections;
 
 public sealed class UnitOccupant : IVoxelOccupant
 {
     public Guid GlobalId { get; } = Guid.NewGuid();
     public Vector3d Position { get; set; }
     public byte OccupantGroupId { get; }
-    public SwiftDictionary<GlobalVoxelIndex, int> OccupyingIndexMap { get; } = new SwiftDictionary<GlobalVoxelIndex, int>();
 
     public UnitOccupant(Vector3d position, byte occupantGroupId)
     {
         Position = position;
         OccupantGroupId = occupantGroupId;
-    }
-
-    public void SetOccupancy(GlobalVoxelIndex occupyingIndex, int ticket)
-    {
-        OccupyingIndexMap[occupyingIndex] = ticket;
-    }
-
-    public void RemoveOccupancy(GlobalVoxelIndex occupyingIndex)
-    {
-        OccupyingIndexMap.Remove(occupyingIndex);
     }
 }
 
@@ -148,6 +136,9 @@ Useful variants:
 - `GridOccupantManager.TryRegister(occupant)` when the occupant should resolve its voxel from `occupant.Position`
 - `grid.TryAddVoxelOccupant(voxel.Index, occupant)` when you already know the local target voxel
 - `grid.TryRemoveVoxelOccupant(occupant)` when cleaning up or moving an occupant
+- `GridOccupantManager.TryGetOccupancyTicket(occupant, voxel.GlobalIndex, out int ticket)` when you need the exact scan-cell ticket GridForge assigned
+
+The important contract change to remember is that GridForge owns occupant registration bookkeeping internally. Your `IVoxelOccupant` implementation only needs identity, position, and group data.
 
 ## Workflow 5: Filter Occupant Queries By Group Or Predicate
 

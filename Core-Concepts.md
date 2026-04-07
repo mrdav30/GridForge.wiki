@@ -182,9 +182,8 @@ Occupants are dynamic entities that live in voxels and are indexed through scan 
 - a stable `GlobalId`
 - a world-space `Position`
 - an `OccupantGroupId`
-- an `OccupyingIndexMap` that tracks which voxel indices and scan-cell tickets the occupant currently owns
 
-`GridOccupantManager` handles registration and removal, while `GridScanManager` handles retrieval and filtering.
+`GridForge` owns occupancy bookkeeping internally. `GridOccupantManager` handles registration, removal, and tracked occupancy lookups, while `GridScanManager` handles retrieval and filtering.
 
 Conceptually:
 

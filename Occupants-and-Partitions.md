@@ -30,12 +30,13 @@ It requires:
 - `GlobalId` for stable identity
 - `Position` for world-space resolution
 - `OccupantGroupId` for grouped query filtering
-- `OccupyingIndexMap` for tracking occupied voxel identities and scan-cell tickets
-- `SetOccupancy(...)` and `RemoveOccupancy(...)` for lifecycle updates
 
-The most important field to understand is `OccupyingIndexMap`.
+GridForge owns occupancy bookkeeping internally. If you need to inspect what GridForge is currently tracking for an occupant, use:
 
-That map ties a `GlobalVoxelIndex` to the scan-cell ticket returned when the occupant is inserted. Removal and direct retrieval depend on it. Even if your common case is "one entity occupies one voxel," the contract is intentionally flexible enough to track more than one occupied index when needed.
+- `GridOccupantManager.GetOccupiedIndices(...)`
+- `GridOccupantManager.TryGetOccupancyTicket(...)`
+
+That keeps the tracked `GlobalVoxelIndex` plus scan-cell ticket relationship inside GridForge instead of forcing every consumer implementation to mirror it manually.
 
 ## How Occupants Are Stored
 
@@ -46,7 +47,7 @@ The flow looks like this:
 1. resolve the target voxel
 2. find the voxel's owning scan cell
 3. insert the occupant into the scan cell bucket for that voxel's `GlobalVoxelIndex`
-4. record the returned ticket in the occupant
+4. record the returned ticket in GridForge's internal occupancy registry
 5. increment the voxel's occupant count
 6. ensure the scan cell is tracked in `grid.ActiveScanCells`
 7. publish manager-level and voxel-level occupant events
@@ -71,11 +72,12 @@ If the add succeeds, the target voxel's `OccupantCount` increases and the owning
 
 ### Remove behavior
 
-Removal uses the occupant's stored `OccupyingIndexMap` entry to recover the scan-cell ticket that was assigned at add time.
+Removal uses GridForge's tracked occupancy record to recover the scan-cell ticket that was assigned at add time.
 
 If removal succeeds:
 
 - the scan cell bucket entry is removed
+- the tracked registry entry for that voxel is removed
 - the voxel's `OccupantCount` decreases
 - empty scan cells are dropped from `grid.ActiveScanCells`
 - the active scan-cell set itself is released back to a pool when the grid becomes unoccupied
@@ -126,6 +128,8 @@ Use `TryDeregister(...)` or `TryRemoveVoxelOccupant(...)` when:
 - cleaning up an entity
 - moving an occupant from one voxel to another
 - unloading game state tied to a grid
+
+`TryDeregister(...)` is especially useful when an occupant has already moved in world space. GridForge removes the occupant from the voxel registrations it is actually tracking rather than relying on the occupant's current `Position`.
 
 ## The Partition Contract
 
@@ -179,7 +183,7 @@ Use an occupant when:
 - the thing is dynamic
 - it should participate in scan queries
 - it needs grouped runtime filtering
-- it may move, register, deregister, or span more than one occupied voxel over time
+- it may move, register, deregister, or be tracked across more than one occupied voxel over time
 
 Use a partition when:
 
@@ -194,7 +198,8 @@ If you find yourself inventing a fake occupant just to tag a voxel with metadata
 
 - Treating occupants as durable metadata instead of dynamic runtime presence
 - Forgetting that blocked voxels do not have vacancy for normal occupant registration
-- Ignoring `OccupyingIndexMap`, which is part of the actual removal contract
+- Re-implementing your own occupancy bookkeeping when GridForge already tracks the voxel/ticket relationship
+- Assuming `TryDeregister(...)` only works while `occupant.Position` still points at the registered voxel
 - Assuming partitions are resolved by interface hierarchy instead of exact concrete type
 - Expecting partition remove callbacks to keep the partition attached when they throw
 

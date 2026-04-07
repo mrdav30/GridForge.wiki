@@ -126,12 +126,12 @@ Good uses for group filtering:
 
 When an occupant is stored in a scan-cell bucket, it receives a ticket. That ticket, combined with `GlobalVoxelIndex`, can later be used to retrieve the exact occupant directly.
 
-This is why `IVoxelOccupant` maintains `OccupyingIndexMap`:
+GridForge tracks that relationship internally:
 
 - it remembers the voxel identity
 - it remembers the ticket used inside the scan-cell bucket
 
-That design makes removal and exact lookup much cheaper than searching the whole scan cell by value.
+That design makes removal and exact lookup much cheaper than searching the whole scan cell by value, without forcing every `IVoxelOccupant` implementation to carry a parallel mutable map. When you need the tracked relationship explicitly, use `GridOccupantManager.GetOccupiedIndices(...)` and `GridOccupantManager.TryGetOccupancyTicket(...)`.
 
 ## Why Query APIs Still Check Distance
 
@@ -185,7 +185,7 @@ No single type does all of it, and that separation is intentional.
 - Treating `ScanCellSize` as world units instead of voxel count
 - Forgetting that radius scans still apply an exact distance check after scan-cell enumeration
 - Assuming a scan cell corresponds to exactly one voxel
-- Ignoring `OccupyingIndexMap` when trying to do precise occupant removal or retrieval
+- Re-creating your own occupant ticket map instead of using GridForge's tracked occupancy helpers when you need precise removal or retrieval
 
 ## Read This Next
 

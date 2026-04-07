@@ -10,6 +10,8 @@ Use this when units or agents need to find nearby occupants by team, faction, or
 
 Assume `UnitOccupant` is your own `IVoxelOccupant` implementation, similar to the example in [Common Workflows](Common-Workflows).
 
+That implementation now only needs `GlobalId`, `Position`, and `OccupantGroupId`; GridForge owns the voxel/ticket bookkeeping internally.
+
 ```csharp
 using System.Linq;
 using FixedMathSharp;
