@@ -39,7 +39,7 @@ Every voxel then stores its `ScanCellKey`, which makes later occupant registrati
 | `GridIndex` | Which grid this scan cell belongs to |
 | `CellKey` | Grid-local scan-cell identity |
 | `CellOccupantCount` | How many occupants are currently indexed here |
-| `_voxelOccupants` | Buckets of occupants grouped by `GlobalVoxelIndex` |
+| `_voxelOccupants` | Buckets of occupants grouped by `WorldVoxelIndex` |
 
 That last point matters a lot: a scan cell is not just a flat bag of occupants. It preserves which voxel each occupant came from.
 
@@ -51,7 +51,7 @@ When an occupant is added through `GridOccupantManager`, the flow looks like thi
 occupant position or voxel target
   -> resolve target voxel
   -> resolve target scan cell
-  -> add occupant into scan-cell bucket keyed by GlobalVoxelIndex
+  -> add occupant into scan-cell bucket keyed by WorldVoxelIndex
   -> store occupant ticket
   -> increment voxel occupant count
   -> ensure the grid marks that scan cell as active
@@ -124,7 +124,7 @@ Good uses for group filtering:
 
 ## Ticket-Based Retrieval
 
-When an occupant is stored in a scan-cell bucket, it receives a ticket. That ticket, combined with `GlobalVoxelIndex`, can later be used to retrieve the exact occupant directly.
+When an occupant is stored in a scan-cell bucket, it receives a ticket. That ticket, combined with `WorldVoxelIndex`, can later be used to retrieve the exact occupant directly.
 
 GridForge tracks that relationship internally:
 

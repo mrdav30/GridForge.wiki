@@ -14,7 +14,7 @@ The solution currently contains three projects:
 | `GridForge.Tests` | `tests/GridForge.Tests/GridForge.Tests.csproj` | xUnit validation suite |
 | `GridForge.Benchmarks` | `tests/GridForge.Benchmarks/GridForge.Benchmarks.csproj` | BenchmarkDotNet performance and allocation benchmarks |
 
-The root solution file is `GridForge.sln`.
+The root solution file is `GridForge.slnx`.
 
 ## Repository Layout
 
@@ -112,9 +112,9 @@ This project is where allocation-sensitive or throughput-sensitive changes shoul
 The usual local flow is:
 
 ```bash
-dotnet restore GridForge.sln
-dotnet build GridForge.sln --configuration Debug
-dotnet test GridForge.sln --configuration Debug --no-build
+dotnet restore GridForge.slnx
+dotnet build GridForge.slnx --configuration Debug
+dotnet test GridForge.slnx --configuration Debug --no-build
 ```
 
 When you specifically want release-like library artifacts:

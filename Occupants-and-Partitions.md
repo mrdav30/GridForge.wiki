@@ -36,7 +36,7 @@ GridForge owns occupancy bookkeeping internally. If you need to inspect what Gri
 - `GridOccupantManager.GetOccupiedIndices(...)`
 - `GridOccupantManager.TryGetOccupancyTicket(...)`
 
-That keeps the tracked `GlobalVoxelIndex` plus scan-cell ticket relationship inside GridForge instead of forcing every consumer implementation to mirror it manually.
+That keeps the tracked `WorldVoxelIndex` plus scan-cell ticket relationship inside GridForge instead of forcing every consumer implementation to mirror it manually.
 
 ## How Occupants Are Stored
 
@@ -46,7 +46,7 @@ The flow looks like this:
 
 1. resolve the target voxel
 2. find the voxel's owning scan cell
-3. insert the occupant into the scan cell bucket for that voxel's `GlobalVoxelIndex`
+3. insert the occupant into the scan cell bucket for that voxel's `WorldVoxelIndex`
 4. record the returned ticket in GridForge's internal occupancy registry
 5. increment the voxel's occupant count
 6. ensure the scan cell is tracked in `grid.ActiveScanCells`
@@ -137,7 +137,7 @@ Use `TryDeregister(...)` or `TryRemoveVoxelOccupant(...)` when:
 
 It requires:
 
-- `GlobalIndex` for the parent voxel identity
+- `WorldIndex` for the parent voxel identity
 - `SetParentIndex(...)` so the voxel can assign ownership
 - `OnAddToVoxel(...)`
 - `OnRemoveFromVoxel(...)`

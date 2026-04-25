@@ -96,7 +96,7 @@ If covered-voxel caching is disabled, the blocker re-runs `GridTracer.GetCovered
 
 ### Cached-index removal
 
-If `CacheCoveredVoxels` is enabled, the blocker stores stable `GlobalVoxelIndex` values when it applies. Removal then uses those identities directly instead of retracing.
+If `CacheCoveredVoxels` is enabled, the blocker stores stable `WorldVoxelIndex` values when it applies. Removal then uses those identities directly instead of retracing.
 
 That is a good trade when:
 
@@ -108,15 +108,15 @@ The tradeoff is memory: you are keeping an extra list of covered voxel identitie
 
 ## Grid Watcher Behavior
 
-One of the more important design details lives in the static setup for `Blocker`.
+One of the more important design details lives in the world binding for `Blocker`.
 
 The blocker base subscribes to:
 
-- `GlobalGridManager.OnActiveGridAdded`
-- `GlobalGridManager.OnActiveGridRemoved`
-- `GlobalGridManager.OnReset`
+- `GridWorld.OnActiveGridAdded`
+- `GridWorld.OnActiveGridRemoved`
+- `GridWorld.OnReset`
 
-That lets active blockers react when the registered grid set changes.
+That lets active blockers react when the registered grid set changes inside their owning world.
 
 ### Why this exists
 
@@ -132,7 +132,7 @@ If a removed grid was one the blocker had previously covered, the blocker reappl
 
 ### What happens on reset
 
-Global reset clears blocker watcher registration and clears active blocking state. Treat reset as the hard boundary for blocker lifetime, just like the rest of the global runtime.
+World reset clears blocker watcher registration and clears active blocking state. Treat reset as the hard boundary for blocker lifetime.
 
 ## Stacking Behavior
 
@@ -197,7 +197,7 @@ Use direct obstacle APIs when:
 - Forgetting that stacked tokens can keep a voxel blocked after one blocker is removed
 - Using cached covered voxels everywhere without considering memory cost
 - Assuming blocker coverage is limited to a single grid
-- Forgetting that `Reset()` is the authoritative cleanup boundary for active blockers
+- Forgetting that world reset or disposal is the authoritative cleanup boundary for active blockers
 
 ## Read This Next
 
