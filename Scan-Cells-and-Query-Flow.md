@@ -11,7 +11,7 @@ A pure voxel-by-voxel occupant scan does not scale well. Many queries only need 
 Scan cells solve that by grouping voxels into larger buckets:
 
 - `ScanCellSize` is measured in voxels
-- one scan cell represents a region of neighboring voxels
+- one scan cell represents a region of neighboring topology-local voxels
 - occupants are indexed into the scan cell that contains their voxel
 - grids only track scan cells that are currently active
 
@@ -19,7 +19,7 @@ This lets many queries start with "which scan cells matter?" instead of "which v
 
 ## How The Overlay Is Built
 
-Each `VoxelGrid` generates its scan-cell overlay at initialization time.
+Each `VoxelGrid` prepares scan-cell storage at initialization time.
 
 The grid derives:
 
@@ -28,7 +28,10 @@ The grid derives:
 - scan-cell length
 - a linear `CellKey` for each scan cell
 
-Every voxel then stores its `ScanCellKey`, which makes later occupant registration and scan retrieval straightforward.
+Dense grids create overlay cells for the whole grid address space. Sparse grids
+create scan-cell blocks only where configured voxels exist. Every physical voxel
+stores its `ScanCellKey`, which makes later occupant registration and scan
+retrieval straightforward.
 
 ## What A `ScanCell` Stores
 
@@ -84,6 +87,20 @@ At a high level it does this:
 5. apply optional occupant and group filters
 6. apply the final squared-distance check
 
+`Vector2d` scan overloads use the same overlay, but they are layer-locked XZ
+circle queries:
+
+- `Vector2d.X` maps to world X
+- `Vector2d.Y` maps to world Z
+- `layerY` maps to world Y and defaults to `0`
+- candidate bounds expand on X and Z only
+- occupants from other resolved Y voxel layers are rejected before XZ distance
+  checks
+
+That means `ScanRadius(world, new Vector2d(...), radius, layerY: ...)` can
+intentionally differ from a 3D sphere scan when an occupant is vertically close
+but not on the selected layer.
+
 So the query gets cheaper in layers:
 
 - coarse world-space region
@@ -91,6 +108,16 @@ So the query gets cheaper in layers:
 - only occupied scan cells
 - optional filters
 - exact distance
+
+For sparse grids, candidate scan cells only come from configured sparse blocks.
+Missing sparse regions do not create scan cells and do not participate in scan
+candidate enumeration.
+
+For hex-prism grids, candidate scan cells are found through topology-aware hex
+coverage. The broad phase uses axial candidate ranges, and the final scan still
+applies the same exact fixed-point distance check to occupant positions. Callers
+use the same `GridScanManager` entry points regardless of whether a candidate
+grid is rectangular or hex.
 
 ## Query Types Built On The Overlay
 
@@ -177,7 +204,8 @@ No single type does all of it, and that separation is intentional.
 ## Practical Design Notes
 
 - Scan cells only exist inside one grid. Cross-grid scan queries are assembled by tracer coverage, not by shared scan-cell storage.
-- Empty scan cells still exist as part of the grid overlay, but only occupied ones participate in active occupancy summaries.
+- Empty dense scan cells still exist as part of the grid overlay, but only occupied ones participate in active occupancy summaries.
+- Sparse scan cells exist only for configured sparse blocks; absent blocks are intentional absence.
 - The same scan cell can contain occupants from multiple voxels, which is why voxel-bucket grouping still exists inside the scan cell.
 
 ## Common Mistakes

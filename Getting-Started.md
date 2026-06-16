@@ -15,6 +15,8 @@ Keep these rules in mind before writing any code:
 - `GridWorld` is the runtime owner of grid state.
 - `GridConfiguration` is input data. Bounds are snapped when a world normalizes and registers the grid.
 - Core grid math uses `FixedMathSharp` types such as `Fixed64` and `Vector3d`.
+- Flat XZ convenience APIs use `Vector2d` plus an optional `layerY`, but the
+  runtime model remains the same 3D voxel world.
 - Dispose or reset a world explicitly when you need a clean boundary.
 
 ## Install The Package
@@ -40,7 +42,7 @@ using SwiftCollections.Diagnostics;
 
 ## 1. Create A World
 
-`GridWorld` owns voxel size, spatial hashing, active grids, and top-level world-space lookup for one isolated world.
+`GridWorld` owns spatial hashing, active grids, and top-level world-space lookup for one isolated world.
 
 ```csharp
 using GridWorld world = new GridWorld();
@@ -48,7 +50,7 @@ using GridWorld world = new GridWorld();
 
 This uses the library defaults:
 
-- Voxel size: `1`
+- Rectangular topology metrics: `1 x 1 x 1`
 - Spatial hash cell size: `50`
 
 ## 2. Create Your First Grid
@@ -72,9 +74,9 @@ Console.WriteLine($"Dimensions: {grid.Width} x {grid.Height} x {grid.Length}");
 
 Notes:
 
-- Bounds are inclusive. With a voxel size of `1`, a grid from `-10` to `10` spans `21` voxels on that axis.
+- Bounds are inclusive. With default `1 x 1 x 1` rectangular metrics, a grid from `-10` to `10` spans `21` voxels on that axis.
 - The default `scanCellSize` is `8`, and it is measured in voxels, not world units.
-- The world normalizes and snaps bounds during registration using that world's voxel size.
+- The world normalizes and snaps bounds during registration using the grid's topology metrics.
 
 ## 3. Resolve A Grid And Voxel From World Space
 
@@ -99,25 +101,94 @@ Use these helpers based on what you need:
 - `world.TryGetVoxel(...)` when you only need the voxel
 - `world.TryGetGridAndVoxel(...)` when you need both in one lookup
 
-## 4. Customize Voxel And Scan Granularity
-
-When you need finer spatial resolution, configure the world up front and then create grids against that setup.
+Each lookup also has `Vector2d` overloads for flat XZ workflows. `Vector2d.X`
+maps to world X, `Vector2d.Y` maps to world Z, and the optional `layerY`
+parameter selects world Y. If omitted, `layerY` is `0`.
 
 ```csharp
-using GridWorld fineWorld = new GridWorld((Fixed64)0.5, spatialGridCellSize: 64);
+Vector2d flatPosition = new Vector2d(2, -3);
+
+if (world.TryGetVoxel(flatPosition, out Voxel flatVoxel))
+{
+    Console.WriteLine($"Flat voxel: {flatVoxel.Index}");
+}
+```
+
+## 4. Customize Cell And Scan Granularity
+
+When you need finer spatial resolution, configure rectangular cell metrics on the grid configuration. The world still owns spatial-hash granularity.
+
+```csharp
+using GridForge.Grids.Topology;
+
+using GridWorld fineWorld = new GridWorld(spatialGridCellSize: 64);
 
 GridConfiguration fineGrid = new GridConfiguration(
     new Vector3d(-4, 0, -4),
     new Vector3d(4, 0, 4),
-    scanCellSize: 4);
+    scanCellSize: 4,
+    topologyMetrics: GridTopologyMetrics.Rectangular((Fixed64)0.5));
 ```
 
 Practical rule of thumb:
 
-- Voxel size controls world-space precision.
+- Rectangular topology metrics control world-space cell precision.
 - Scan cell size controls how many voxels are grouped together for scan queries.
 
-## 5. Configure Logging When You Need Visibility
+## 5. Create A Hex-Prism Grid
+
+Rectangular-prism topology is the default. To create a hex-prism grid, choose
+`GridTopologyKind.HexPrism` and provide hex metrics with a positive horizontal
+radius and vertical layer height.
+
+```csharp
+using GridForge.Grids.Topology;
+
+GridConfiguration hexGrid = new GridConfiguration(
+    new Vector3d(12, 0, 0),
+    new Vector3d(28, 0, 16),
+    scanCellSize: 4,
+    topologyKind: GridTopologyKind.HexPrism,
+    topologyMetrics: GridTopologyMetrics.Hex(
+        new Fixed64(2),
+        Fixed64.One,
+        HexOrientation.PointyTop));
+```
+
+Hex grids use axial coordinates in the XZ plane: `VoxelIndex.x` is `q`,
+`VoxelIndex.z` is `r`, and `VoxelIndex.y` is the vertical layer. Use
+`HexOrientation.FlatTop` when you want the alternate axial-to-world projection.
+The orientation is deterministic geometry, not an engine or renderer setting.
+
+## 6. Choose Dense Or Sparse Storage
+
+Dense storage is the default: every in-bounds topology-local voxel exists.
+Sparse storage uses the same bounds as an address space, but only explicitly
+configured voxels exist.
+
+```csharp
+using GridForge.Grids.Storage;
+using GridForge.Spatial;
+
+GridConfiguration sparseGrid = new GridConfiguration(
+    new Vector3d(0, 0, 0),
+    new Vector3d(7, 0, 7),
+    storageKind: GridStorageKind.Sparse);
+
+VoxelIndex[] configured =
+{
+    new VoxelIndex(0, 0, 0),
+    new VoxelIndex(7, 0, 7)
+};
+
+world.TryAddGrid(sparseGrid, configured, out ushort sparseGridIndex);
+```
+
+`TryGetGrid(...)` can resolve a sparse grid by bounds, while
+`TryGetGridAndVoxel(...)` returns `false` for missing sparse voxels. Missing
+sparse voxels are intentional absence, not default empty cells.
+
+## 7. Configure Logging When You Need Visibility
 
 GridForge logging is routed through `GridForgeLogger`. By default, the library emits `Warning` and `Error` level messages.
 
@@ -132,7 +203,7 @@ GridForgeLogger.LogHandler = (level, message, source) =>
 
 For diagnostics in library or tool code, use interpolated helper calls such as `GridForgeLogger.Channel.Warn($"...")`; disabled diagnostic levels skip formatted expression evaluation.
 
-## 6. Reset Or Dispose Explicitly
+## 8. Reset Or Dispose Explicitly
 
 Because a `GridWorld` owns mutable runtime state, cleanup should be deliberate.
 
@@ -146,7 +217,7 @@ In most application code and tests, `using GridWorld world = new GridWorld();` i
 ## Common Early Mistakes
 
 - Reusing one world across unrelated scenarios without a matching reset or disposal
-- Forgetting that bounds are snapped to the world's voxel size
+- Forgetting that bounds are snapped through the grid's topology metrics
 - Treating `scanCellSize` as a world-unit measurement instead of a voxel count
 - Using `TryGetGrid(...)` when you actually need `TryGetGridAndVoxel(...)`
 - Holding onto pooled query results longer than the immediate operation

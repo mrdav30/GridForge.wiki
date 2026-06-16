@@ -40,6 +40,30 @@ Phase 4 also added explicit isolation coverage for:
 - stale identity rejection after world teardown
 - blockers, occupants, tracing, and scans staying inside their owning world
 
+Sparse storage coverage includes:
+
+- dense storage behavior after storage extraction
+- sparse construction from configured indices and masks
+- sparse hex construction from topology-local axial `(q, layer, r)` indices
+- missing in-bounds sparse voxel lookup
+- storage-neutral tracing, blockers, occupants, partitions, scans, and neighbor lookup
+- explicit runtime sparse voxel add/remove safety rules
+
+Hex-prism topology coverage includes:
+
+- flat-top and pointy-top projection and inverse projection
+- exact cube-coordinate rounding at hex boundaries
+- mixed rectangular/hex world lookup
+- unified voxel contact queries across source-grid, same-topology, and
+  mixed-topology scopes
+- exact topology-specific directed neighbor overloads for rectangular and hex
+  grids
+- mixed-topology voxel contact queries for pointy-top and flat-top hex grids
+- hex line tracing and conservative bounds coverage
+- hex blocker apply/remove behavior
+- hex occupant registration and radius scans
+- sparse hex tracing, scan-cell coverage, blockers, occupants, scans, and runtime mutation
+
 ## Standard Test Commands
 
 ```bash
@@ -68,7 +92,32 @@ Good GridForge tests usually:
 ```bash
 dotnet run --project tests/GridForge.Benchmarks/GridForge.Benchmarks.csproj -c Release -f net8.0 -- list
 dotnet run --project tests/GridForge.Benchmarks/GridForge.Benchmarks.csproj -c Release -f net8.0 -- all
+dotnet run --project tests/GridForge.Benchmarks/GridForge.Benchmarks.csproj -c Release -f net8.0 -- sparse-voxel-grid --filter '*SparseVoxelGridBenchmarks*'
+dotnet run --project tests/GridForge.Benchmarks/GridForge.Benchmarks.csproj -c Release -f net8.0 -- hex-prism-topology --filter '*HexPrismTopologyBenchmarks*'
+dotnet run --project tests/GridForge.Benchmarks/GridForge.Benchmarks.csproj -c Release -f net8.0 -- grid-diagnostics --filter '*GridDiagnosticsBenchmarks*'
+dotnet run --project tests/GridForge.Benchmarks/GridForge.Benchmarks.csproj -c Release -f net8.0 -- neighbor-lookup --filter '*NeighborLookupBenchmarks*'
 ```
+
+The `sparse-voxel-grid` alias covers sparse construction density, configured and
+missing lookup, empty and clustered coverage, blocker apply/remove, occupant
+registration, radius scans, neighbor lookup, and dense comparison scenarios.
+
+The `hex-prism-topology` alias covers rectangular baseline lookup, pointy/flat
+hex lookup, projection, construction, line tracing, bounds coverage, blockers,
+occupants, radius scans, and mixed rectangular/hex world lookup.
+
+The `grid-diagnostics` alias covers dense and sparse rectangular physical
+queries, dense and sparse hex physical queries, bounded sparse missing-address
+queries, and `GetCellsInto` versus `VisitCells` traversal paths. See
+[Grid Diagnostics and Geometry](Grid-Diagnostics-and-Geometry) for the API
+surface those benchmarks protect.
+
+The `neighbor-lookup` alias covers stateless directed boundary lookup plus the
+unified neighbor resolver matrix: source-grid contacts, same-topology conjoined
+contacts, no mixed candidates nearby, pointy-top and flat-top mixed contacts,
+many nearby spatial-hash candidate grids, sparse targets with mostly missing
+candidate cells, and rectangular/hex direction-labeled caller-owned result
+paths.
 
 ## Benchmark Environment Behavior
 

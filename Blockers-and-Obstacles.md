@@ -66,7 +66,11 @@ It owns:
 - the logic for applying, removing, and reapplying coverage
 - static blocker-level events for apply and remove notifications
 
-`BoundsBlocker` is the concrete world-space implementation currently in the repo. It wraps a `BoundingArea` and supplies the min and max bounds that the base class needs.
+`BoundsBlocker` is the concrete world-space implementation currently in the
+repo. It wraps a `FixedBoundArea` and supplies the min and max bounds that the
+base class needs. For flat XZ callers, it also accepts `Vector2d` bounds plus an
+optional `layerY`; those inputs are projected to layer-locked `Vector3d` bounds
+before the existing blocker flow runs.
 
 ## Apply Flow
 
@@ -114,9 +118,11 @@ The blocker base subscribes to:
 
 - `GridWorld.OnActiveGridAdded`
 - `GridWorld.OnActiveGridRemoved`
+- `GridWorld.OnActiveGridChange`
 - `GridWorld.OnReset`
 
-That lets active blockers react when the registered grid set changes inside their owning world.
+That lets active blockers react when the registered grid set or relevant grid
+contents change inside their owning world.
 
 ### Why this exists
 
@@ -129,6 +135,12 @@ If a newly added grid overlaps the blocker's cached bounds, the blocker reapplie
 ### What happens on grid removal
 
 If a removed grid was one the blocker had previously covered, the blocker reapplies itself across the remaining world state.
+
+### What happens on grid change
+
+Sparse runtime voxel add/remove operations publish active-grid change events.
+If a new configured sparse voxel overlaps an active blocker, the blocker
+reapplies coverage so the new voxel receives the correct obstacle token.
 
 ### What happens on reset
 
@@ -150,6 +162,30 @@ This is why blockers are safe to use for temporary world-space effects like:
 - placed structures
 - streamed-in map hazards
 - editor-authored blocked regions
+
+## Sparse Grid Behavior
+
+Blockers apply obstacle state only to covered physical voxels. On dense grids,
+that is every covered in-bounds voxel. On sparse grids, that is only covered
+configured voxels.
+
+Missing sparse voxels are not treated as unblocked dense cells, and blocker
+application does not configure them. If a sparse voxel is added later under an
+active blocker, grid-change reconciliation reapplies overlapping blocker state.
+
+## Topology Behavior
+
+Blockers rely on `GridTracer`, so their coverage follows each grid's topology.
+Rectangular-prism grids use rectangular voxel coverage. Hex-prism grids use
+conservative hex coverage over axial `(q, layer, r)` cells. A single
+`BoundsBlocker` can cover rectangular and hex grids in the same `GridWorld`, and
+cached blocker removal still stores `WorldVoxelIndex` identities rather than
+runtime voxel references.
+
+That means blocker callers do not need separate rectangular and hex code paths.
+The tradeoff is the same one described in the tracer docs: hex bounds coverage
+is conservative so obstacle application is stable for world-space regions that
+touch hex cell footprints.
 
 ## Obstacles And Occupancy Interact
 
@@ -190,6 +226,10 @@ Use direct obstacle APIs when:
 - you already know the exact target voxel
 - the mutation is truly voxel-local
 - you do not need blocker lifecycle behavior or bounds tracing
+
+The direct obstacle APIs also accept `Vector2d` positions. `Vector2d.X` maps to
+world X, `Vector2d.Y` maps to world Z, and `layerY` selects the world Y layer to
+mutate.
 
 ## Common Pitfalls
 

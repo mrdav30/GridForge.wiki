@@ -39,9 +39,10 @@ IVoxelOccupant[] enemiesInRange = GridScanManager.ScanRadius(
 
 ```csharp
 using FixedMathSharp;
+using FixedMathSharp.Bounds;
 using GridForge.Blockers;
 
-BoundingArea footprint = new BoundingArea(
+FixedBoundArea footprint = new FixedBoundArea(
     new Vector3d(40, 0, 40),
     new Vector3d(48, 0, 48));
 
@@ -52,6 +53,20 @@ BoundsBlocker structureBlocker = new BoundsBlocker(
 
 structureBlocker.ApplyBlockage();
 structureBlocker.RemoveBlockage();
+```
+
+For an XZ-plane footprint, use `Vector2d` bounds and `layerY`:
+
+```csharp
+BoundsBlocker flatStructureBlocker = new BoundsBlocker(
+    world,
+    new Vector2d(40, 40),
+    new Vector2d(48, 48),
+    layerY: Fixed64.Zero,
+    cacheCoveredVoxels: true);
+
+flatStructureBlocker.ApplyBlockage();
+flatStructureBlocker.RemoveBlockage();
 ```
 
 ## Recipe 3: Paint Terrain Metadata Across A Region
@@ -126,13 +141,15 @@ for (int i = loadedChunks.Count - 1; i >= 0; i--)
 using FixedMathSharp;
 using GridForge.Configuration;
 using GridForge.Grids;
+using GridForge.Grids.Topology;
 
-using GridWorld world = new GridWorld((Fixed64)0.5, spatialGridCellSize: 64);
+using GridWorld world = new GridWorld(spatialGridCellSize: 64);
 
 GridConfiguration config = new GridConfiguration(
     new Vector3d(-2, 0, -2),
     new Vector3d(2, 0, 2),
-    scanCellSize: 4);
+    scanCellSize: 4,
+    topologyMetrics: GridTopologyMetrics.Rectangular((Fixed64)0.5));
 
 world.TryAddGrid(config, out ushort gridIndex);
 VoxelGrid grid = world.ActiveGrids[gridIndex];

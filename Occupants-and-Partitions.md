@@ -28,8 +28,13 @@ They are built for durable voxel-local extensions such as terrain tags, domain-s
 It requires:
 
 - `GlobalId` for stable identity
-- `Position` for world-space resolution
+- `Position` as the world-space projection GridForge uses for resolution
 - `OccupantGroupId` for grouped query filtering
+
+For flat simulations, an occupant can store its native state as `Vector2d`
+position plus `Fixed64` height, then compute `Position` from those values. The
+2D APIs project query input onto the XZ plane with `layerY`, and GridForge uses
+the projected world-space `Position` for registration and exact scan filtering.
 
 GridForge owns occupancy bookkeeping internally. If you need to inspect what GridForge is currently tracking for an occupant, use:
 
@@ -67,6 +72,7 @@ The add path rejects a few important cases:
 - duplicate registration to the same voxel identity
 - voxels without vacancy
 - voxels whose scan cell cannot be resolved
+- missing sparse voxels
 
 If the add succeeds, the target voxel's `OccupantCount` increases and the owning scan cell becomes active for later scans.
 
@@ -83,6 +89,35 @@ If removal succeeds:
 - the active scan-cell set itself is released back to a pool when the grid becomes unoccupied
 
 That last point is worth calling out because it is easy to forget: active scan-cell tracking is intentionally allocation-conscious and can disappear entirely when no occupants remain.
+
+## Sparse Grid Behavior
+
+Sparse grids require the target physical voxel to exist before occupant or
+partition state can attach to it.
+
+That means:
+
+- occupant registration fails cleanly for missing sparse voxels
+- sparse scan queries inspect only configured scan cells that overlap the query
+  region
+- partitions attach only to configured sparse voxels
+- removing a sparse voxel is rejected while it has occupants or partitions
+
+GridForge does not configure missing sparse voxels as a side effect of occupant
+registration, partition attachment, tracing, or scans.
+
+## Topology Behavior
+
+Occupant registration starts from world space and resolves through the owning
+grid's topology. Rectangular grids resolve to `VoxelIndex(x, y, z)`. Hex grids
+resolve to axial `VoxelIndex(q, layer, r)` stored in the same `x`, `y`, and `z`
+fields.
+
+Occupants themselves do not need topology-specific storage. They expose a
+world-space `Position`, and GridForge handles topology projection, scan-cell
+ticketing, and exact distance checks internally. When you inspect
+`WorldVoxelIndex` values for a hex grid, read the embedded `VoxelIndex` as
+`(q, layer, r)`.
 
 ## Why Group Ids Exist
 

@@ -7,8 +7,8 @@ This page defines the vocabulary of GridForge.
 GridForge is easiest to reason about as a stack of layers:
 
 1. `GridWorld` owns world lifecycle, registration, lookup, and world-scoped identity.
-2. `GridConfiguration` defines input bounds and scan-cell size for a grid.
-3. `VoxelGrid` owns one grid's voxels, scan cells, neighbors, and versioned state.
+2. `GridConfiguration` defines input bounds, topology metrics, storage kind, and scan-cell size for a grid.
+3. `VoxelGrid` owns one grid's physical voxels, scan cells, neighbors, and versioned state.
 4. `Voxel` is the per-cell unit of occupancy, obstacles, partitions, and adjacency.
 5. `ScanCell` is the query-oriented overlay used to accelerate occupant scans.
 6. Managers and utilities such as `GridScanManager`, `GridObstacleManager`, `GridOccupantManager`, and `GridTracer` mutate or query those structures.
@@ -19,7 +19,7 @@ One of the most important concepts in GridForge is that runtime state is coordin
 
 `GridWorld` is responsible for:
 
-- owning voxel size and spatial hash settings for one world instance
+- owning spatial hash settings for one world instance
 - registering and removing grids
 - spatial hashing for fast grid lookup
 - resolving world positions or `WorldVoxelIndex` values back to active grids and voxels
@@ -32,14 +32,34 @@ GridForge constantly moves between three different coordinate views:
 | Coordinate View | What It Represents | Common Type |
 | --- | --- | --- |
 | World space | Absolute positions in your simulation or game world | `Vector3d` |
-| Grid-local space | Integer voxel coordinates inside one grid | `VoxelIndex` |
+| 2D XZ-plane query input | Flat query coordinates projected to world X/Z with an explicit world Y layer | `Vector2d` + `layerY` |
+| Grid-local space | Integer voxel coordinates inside one grid, interpreted by that grid's topology | `VoxelIndex` |
 | World-scoped voxel identity | A voxel coordinate plus its owning world and grid instance | `WorldVoxelIndex` |
+
+For 2D-friendly lookup APIs, GridForge treats `Vector2d(x, z)` as a convenience
+projection over the same 3D runtime model: `Vector2d.X` maps to world X,
+`Vector2d.Y` maps to world Z, and `layerY` maps to world Y. 2D radius scans use
+XZ distance and reject occupants from other resolved Y layers. Flat simulation
+occupants can store `Vector2d` position plus `Fixed64` height and expose
+`IVoxelOccupant.Position` as the world-space projection GridForge consumes.
+These overloads are intentionally not a separate 2D topology or grid type.
 
 Snapping is a core behavior:
 
 - `GridConfiguration` preserves ordered input bounds.
 - `GridWorld` normalizes and snaps those bounds during registration.
 - Voxel lookup converts a world position into a zero-based `VoxelIndex`.
+
+Topology determines how that `VoxelIndex` should be read:
+
+| Topology | `VoxelIndex` Meaning |
+| --- | --- |
+| `GridTopologyKind.RectangularPrism` | local rectangular `(x, y, z)` coordinates |
+| `GridTopologyKind.HexPrism` | axial `q` in `x`, vertical layer in `y`, axial `r` in `z` |
+
+`HexOrientation.PointyTop` and `HexOrientation.FlatTop` change the fixed-point
+projection between axial coordinates and world XZ. They do not imply a renderer
+orientation or any engine-specific coordinate convention.
 
 ## `GridConfiguration`
 
@@ -50,11 +70,19 @@ It defines:
 - `BoundsMin`
 - `BoundsMax`
 - `ScanCellSize`
+- `TopologyKind`
+- `TopologyMetrics`
+- `StorageKind`
 
 Important details:
 
 - bounds are ordered during construction, but not snapped until a world registers the grid
 - `ScanCellSize` is expressed in voxels, not world units
+- `TopologyKind` chooses rectangular-prism or hex-prism cells for this grid
+- `TopologyMetrics` owns rectangular cell width/layer height/length or hex
+  radius/layer height/orientation
+- `StorageKind.Dense` allocates every in-bounds topology-local voxel
+- `StorageKind.Sparse` allocates only explicitly configured topology-local voxels
 - `ToBoundsKey()` creates the exact identity key used after normalization
 
 ## `VoxelGrid`
@@ -65,6 +93,27 @@ Useful mental model:
 
 - `GridWorld` answers "which grid?"
 - `VoxelGrid` answers "which cell inside that grid?"
+- `VoxelGrid.EnumerateVoxels()` iterates the physical voxels configured in the grid without exposing storage layout.
+
+Dense grids configure every voxel in the normalized address space. Sparse grids
+use the same bounds as an address space but only configured voxels physically
+exist. Missing sparse voxels are intentional absence for lookup, tracing,
+blockers, occupants, partitions, scan cells, and neighbor resolution.
+Closest-voxel lookup is center-based and only considers physical voxels, while
+closest-grid lookup is based on registered grid bounds. `GridWorld` closest
+query methods can also take an optional `GridTopologyKind` filter when
+mixed-topology worlds should resolve only rectangular-prism or hex-prism grids.
+
+A single `GridWorld` can own rectangular-prism and hex-prism grids together.
+Ordinary world/grid/voxel queries do not require callers to branch on topology.
+Voxel contact queries use one primary `GetNeighborsInto(...)` API with
+`VoxelNeighborScope` flags for source-grid, same-topology grid, mixed-topology
+grid, or all contact neighbors. Directed lookup stays topology-specific through
+`TryGetNeighbor(...)` overloads that accept `RectangularDirection` or
+`HexDirection`, so rectangular and hex direction slots stay unambiguous.
+Hex directions use axial labels such as `QPositive`, `QPositiveRNegative`,
+and `RNegative` so the same directed API reads correctly for both `PointyTop`
+and `FlatTop` grids.
 
 ## `Voxel`
 
@@ -78,7 +127,7 @@ A voxel tracks:
 - obstacle count and obstacle tokens
 - occupant count
 - attached partitions
-- cached neighbor relationships
+- boundary and contact-neighbor query behavior
 - whether it is a boundary voxel
 
 ## `ScanCell`
@@ -127,7 +176,10 @@ Partitions are attachable pieces of typed metadata or behavior that live on a vo
 
 ### `VoxelIndex`
 
-`VoxelIndex` is the local coordinate of a voxel inside one grid.
+`VoxelIndex` is the local coordinate of a voxel inside one grid. Rectangular
+grids interpret it as `(x, y, z)`. Hex grids interpret it as axial
+`(q, layer, r)`, stored as `(x, y, z)` so existing world/grid/voxel identity
+types stay compact and deterministic.
 
 ### `WorldVoxelIndex`
 

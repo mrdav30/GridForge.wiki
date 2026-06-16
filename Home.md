@@ -2,7 +2,7 @@
 
 GridForge is a deterministic, framework-agnostic voxel-grid library for spatial partitioning, simulation, and game-development workflows.
 
-The core runtime unit is an explicit `GridWorld`. A `GridWorld` owns voxel size, spatial hashing, active grids, tracing, blocker reactivity, and world-space lookup for one isolated world instance.
+The core runtime unit is an explicit `GridWorld`. A `GridWorld` owns spatial hashing, active grids, tracing, blocker reactivity, and world-space lookup for one isolated world instance.
 
 With GridForge as "a world primitive," multiple worlds can exist in the same process without leaking grid identity, voxel identity, blockers, occupants, or scan queries across boundaries.
 
@@ -12,7 +12,11 @@ With GridForge as "a world primitive," multiple worlds can exist in the same pro
 - Explicit world-scoped registration and lookup through `GridWorld`
 - Snapped world-space bounds through `GridConfiguration` normalization at registration time
 - Fast proximity and coverage queries via voxels and scan cells
+- 2D-friendly XZ projection helpers for flat simulations without a separate runtime model
+- Rectangular-prism and hex-prism topology behind the same `VoxelGrid` public model
+- Dense and sparse storage behind the same `VoxelGrid` query model
 - Obstacle, blocker, occupant, and partition workflows
+- Diagnostic cell descriptors, topology geometry, and dirty-change tracking for engine adapters
 - Allocation-conscious internals backed by pooling and `SwiftCollections`
 - Cross-target support for `netstandard2.1` and `net8.0`
 - Standard and lean package variants for `MemoryPack` and no-`MemoryPack` dependency profiles
@@ -31,12 +35,14 @@ With GridForge as "a world primitive," multiple worlds can exist in the same pro
 | [Core Concepts](Core-Concepts) | Worlds, grids, voxels, scan cells, occupants, blockers, partitions, and snapped bounds |
 | [Common Workflows](Common-Workflows) | Create a world, register a grid, resolve a voxel, scan nearby space, apply a blocker |
 | [Architecture Overview](Architecture-Overview) | How the major subsystems fit together and where responsibilities live |
-| [VoxelGrid and Voxel Model](VoxelGrid-and-Voxel-Model) | Grid generation, voxel state, neighbor relationships, and cached data |
+| [VoxelGrid and Voxel Model](VoxelGrid-and-Voxel-Model) | Grid generation, voxel state, neighbor relationships, and query behavior |
+| [Sparse Grid Storage](Sparse-Grid-Storage) | Dense versus sparse semantics, configured voxels, runtime mutation, and query behavior |
 | [Scan Cells and Query Flow](Scan-Cells-and-Query-Flow) | Scan-cell overlay structure, neighborhood lookups, and query performance |
 | [GridTracer and Coverage](GridTracer-and-Coverage) | Line and bounds tracing, covered voxel sets, and multi-grid implications |
 | [Blockers and Obstacles](Blockers-and-Obstacles) | `Blocker`, `BoundsBlocker`, obstacle propagation, stacked blockers, and removals |
 | [Occupants and Partitions](Occupants-and-Partitions) | `IVoxelOccupant`, `IVoxelPartition`, `PartitionProvider`, and lifecycle rules |
 | [Diagnostics and Logging](Diagnostics-and-Logging) | `GridForgeLogger`, verbosity, tracing support, and safe debugging patterns |
+| [Grid Diagnostics and Geometry](Grid-Diagnostics-and-Geometry) | Diagnostic cell queries, sparse-hole descriptors, topology geometry, and dirty sessions |
 | [Repository Layout and Build](Repository-Layout-and-Build) | Solution structure, package generation, CI expectations, and release notes |
 | [Testing and Benchmarking](Testing-and-Benchmarking) | xUnit layout, explicit-world fixtures, benchmark usage, and validation strategy |
 | [Determinism, Snapping, and Pooling](Determinism-Snapping-and-Pooling) | Core invariants that must remain true across framework targets |
@@ -52,7 +58,7 @@ With GridForge as "a world primitive," multiple worlds can exist in the same pro
 - Target frameworks: `netstandard2.1`, `net8.0`
 - Test framework: xUnit v3
 - Benchmark framework: BenchmarkDotNet
-- Key packages: `FixedMathSharp`, `SwiftCollections`, and optional `MemoryPack`
+- Key packages: `FixedMathSharp`, `SwiftCollections`, `SwiftCollections.FixedMathSharp`, and optional `MemoryPack`
 - Packaging note: `GeneratePackageOnBuild` is enabled, so library builds also emit NuGet packages
 
 ## The Core Mental Model
@@ -73,15 +79,32 @@ The most important architectural reality is that GridForge is world-scoped. If s
 - a static manager API that still requires a `GridWorld` argument
 - a convenience layer over world-owned grids, voxels, scan cells, blockers, or occupants
 
+For flat 2D simulations, `Vector2d` APIs are a convenience projection over this
+same 3D runtime. `Vector2d.X` maps to world X, `Vector2d.Y` maps to world Z, and
+`layerY` selects world Y with a default of `0`.
+
+For sparse worlds, the registered bounds still identify the grid address space,
+but only configured voxels exist. `TryGetGrid(...)` can resolve an in-bounds
+sparse grid while `TryGetGridAndVoxel(...)` fails when the addressed sparse
+voxel was not configured.
+
+For topology choices, `GridConfiguration` selects rectangular-prism or
+hex-prism cells per grid. Rectangular grids use `VoxelIndex(x, y, z)`. Hex
+grids use axial XZ coordinates: `VoxelIndex.x = q`, `VoxelIndex.z = r`, and
+`VoxelIndex.y = layer`. `PointyTop` and `FlatTop` orientations affect only the
+fixed-point world projection; query, blocker, occupant, scan, and trace
+workflows stay world/grid/voxel based.
+
 ## Architecture At A Glance
 
 | Type | Role |
 | --- | --- |
-| `GridWorld` | Owns one world's voxel size, spatial hash, active grids, events, and top-level lookups |
-| `VoxelGrid` | Owns a single grid's dimensions, voxels, scan cells, neighbor relationships, and versioned state |
-| `Voxel` | Represents one snapped cell and tracks occupants, obstacles, partitions, and cached neighbor data |
+| `GridWorld` | Owns one world's spatial hash, active grids, events, and top-level lookups |
+| `VoxelGrid` | Owns a single grid's dimensions, topology metrics, physical voxel storage, scan cells, neighbor relationships, and versioned state |
+| `Voxel` | Represents one snapped cell and tracks occupants, obstacles, partitions, and neighbor queries |
 | `ScanCell` | Overlay node used to accelerate neighborhood and area queries |
 | `GridTracer` | Converts lines and bounds into covered voxel sets across one or more grids in a world |
+| `GridDiagnostics` | Projects active grids into tool-friendly physical or sparse-address diagnostic cells |
 | `GridObstacleManager` | Applies and clears obstacle state on voxels |
 | `GridOccupantManager` | Adds, removes, and queries occupant state |
 | `GridScanManager` | Performs scan-driven spatial queries |
@@ -95,9 +118,12 @@ The most important architectural reality is that GridForge is world-scoped. If s
 | `src/GridForge/Configuration` | Grid configuration and identity types such as `GridConfiguration` |
 | `src/GridForge/Grids/Managers` | World-level orchestration plus mutation and query managers |
 | `src/GridForge/Grids/Nodes` | `Voxel` and `ScanCell` node types |
+| `src/GridForge/Grids/Storage` | Dense and sparse physical voxel storage strategies |
+| `src/GridForge/Grids/Topology` | Per-grid topology metrics, snapping, dimensions, and world/index projection |
 | `src/GridForge/Grids/Support` | Event info types and pools |
 | `src/GridForge/Spatial` | Shared indices, directions, occupants, partitions, and awareness abstractions |
 | `src/GridForge/Blockers` | World-space blocker abstractions built on grid coverage |
+| `src/GridForge/Diagnostics` | Engine-agnostic diagnostic descriptors, query helpers, geometry helpers, and dirty sessions |
 | `src/GridForge/Utility` | Tracing and logging helpers |
 | `tests/GridForge.Tests/Grids` | Grid and manager behavior tests |
 | `tests/GridForge.Tests/Blockers` | Blocker coverage and removal tests |
@@ -109,7 +135,7 @@ The most important architectural reality is that GridForge is world-scoped. If s
 - Create a `GridWorld` before using world-scoped grid APIs.
 - Reset or dispose a `GridWorld` when tests or tools need isolated state.
 - Keep core spatial logic in fixed-point math. Do not casually introduce `float` or `double`.
-- Expect bounds and incoming positions to be snapped to the world's voxel size during registration and lookup.
+- Expect bounds and incoming positions to be normalized through each grid's topology metrics during registration and lookup.
 - Treat pooled objects and collections as short-lived unless ownership is explicit.
 - Preserve deterministic behavior across both target frameworks.
 - Respect existing synchronization around shared mutable state.
@@ -126,7 +152,7 @@ dotnet test GridForge.slnx --configuration Debug --no-build
 dotnet run --project tests/GridForge.Benchmarks/GridForge.Benchmarks.csproj -c Release -- list
 ```
 
-Benchmarks are most valuable when changing tracing, registration, pooling, caching, or other allocation-sensitive paths.
+Benchmarks are most valuable when changing tracing, registration, pooling, caching, sparse storage, or other allocation-sensitive paths.
 
 ## Recommended Reading Order
 
