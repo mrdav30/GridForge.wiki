@@ -1,6 +1,7 @@
 # FAQ and Troubleshooting
 
-This page is the fast answer sheet for the most common GridForge questions and failure modes.
+This page is the fast answer sheet for the most common GridForge questions and
+failure modes.
 
 When behavior looks surprising, the answer is usually one of these:
 
@@ -25,7 +26,8 @@ Usually one of these is happening:
 - the position is outside the snapped bounds, not the original unsnapped bounds
 - the grid was never registered in this world
 - the grid's topology metrics are not the cell dimensions you think they are
-- the position is just outside an inclusive max boundary due to your own conversion logic
+- the position is just outside an inclusive max boundary due to your own
+  conversion logic
 - the grid is sparse and the addressed in-bounds voxel was never configured
 
 ## Why Does `TryGetGrid(...)` Succeed But `TryGetGridAndVoxel(...)` Fail?
@@ -49,6 +51,7 @@ The add path can fail when:
 - the target voxel is blocked
 - the target voxel is already full
 - the occupant is already registered to that same voxel identity
+- a different occupant instance already owns the same `GlobalId` in that world
 - the voxel or scan cell could not be resolved
 
 ## Why Did Removing One Blocker Not Unblock The Voxel?
@@ -67,19 +70,23 @@ Safe pattern:
 
 ## Why Did A Stored `WorldVoxelIndex` Stop Resolving Later?
 
-Treat `WorldVoxelIndex` as a runtime identity that should be revalidated, especially after:
+Treat `WorldVoxelIndex` as a runtime identity that should be revalidated,
+especially after:
 
 - grid removal
 - world reset or disposal
 - streamed unload and reload cycles
 
-If the referenced world or grid instance is gone or has been replaced by a different runtime allocation, resolution can legitimately fail later.
+If the referenced world or grid instance is gone or has been replaced by a
+different runtime allocation, resolution can legitimately fail later.
 
 ## Can I Hold Onto Tracer Or Query Results?
 
 Usually, no.
 
-Many query paths use pooled collections internally. Consume results immediately and copy what you need into your own owned data structure if it must survive past the immediate operation.
+Many query paths use pooled collections internally. Consume results immediately
+and copy what you need into your own owned data structure if it must survive
+past the immediate operation.
 
 ## When Should I Use `Reset()` Vs `Reset(deactivate: true)`?
 
@@ -87,17 +94,17 @@ Use `Reset()` when:
 
 - you want to clear the current world but keep it active
 
-Use `Reset(deactivate: true)` when:
-
-- you want a full teardown
-- you are about to use different topology or spatial-hash settings
-- you want to guarantee the next run starts from an inactive state
+Use `Reset(deactivate: true)` or dispose the world only for terminal teardown. A
+deactivated world cannot be reactivated. Create a new `GridWorld` to change its
+constructor-owned ordinary-lookup settings; choose topology metrics on each
+`GridConfiguration`.
 
 ## Quick Troubleshooting Checklist
 
 1. Are you querying the world instance you think you are?
 2. What are the snapped bounds after topology normalization?
-3. Does the grid's `GridConfiguration.TopologyMetrics` match the cell size the scenario was designed for?
+3. Does the grid's `GridConfiguration.TopologyMetrics` match the cell size the
+   scenario was designed for?
 4. If the grid is sparse, was the voxel configured?
 5. Is the voxel blocked, occupied, or both?
 6. Are you holding pooled data past the immediate operation?

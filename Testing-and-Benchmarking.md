@@ -1,18 +1,19 @@
 # Testing and Benchmarking
 
-This page explains how GridForge validates behavior and performance today.
+This page explains how GridForge validates behavior and performance.
 
 The short version is:
 
 - use the xUnit suite to protect correctness
-- use the benchmark project when changing performance-sensitive or allocation-sensitive code
+- use the benchmark project when changing performance-sensitive or
+  allocation-sensitive code
 - treat `GridWorld` boundaries as part of the validation story
 
 ## The Two Validation Tracks
 
-| Track | Project | Best for |
-| --- | --- | --- |
-| Tests | `tests/GridForge.Tests` | Behavioral correctness, regressions, edge cases, and event semantics |
+| Track      | Project                      | Best for                                                                       |
+| ---------- | ---------------------------- | ------------------------------------------------------------------------------ |
+| Tests      | `tests/GridForge.Tests`      | Behavioral correctness, regressions, edge cases, and event semantics           |
 | Benchmarks | `tests/GridForge.Benchmarks` | Allocation trends, warm-vs-cold pool effects, and throughput-sensitive changes |
 
 ## Test Harness Shape
@@ -20,21 +21,27 @@ The short version is:
 The test suite uses xUnit v3 and a shared collection fixture:
 
 - `GridForgeFixture` sets `GridForgeLogger.MinimumLevel` to `Error`
-- `GridForgeFixture` no longer creates the active runtime world by default
-- `[Collection("GridForgeCollection")]` is still used where tests intentionally interact with shared compatibility state
+- `GridForgeFixture` does not create a runtime world
+- `[Collection("GridForgeCollection")]` is used where tests share the
+  fixture-managed logger configuration
 
-New tests should prefer explicit `GridWorld` creation. The test project includes helpers such as `GridWorldTestFactory` to keep that setup small and consistent.
+New tests should prefer explicit `GridWorld` creation. The test project includes
+helpers such as `GridWorldTestFactory` to keep that setup small and consistent.
 
 ## What The Tests Cover
 
 The test folders mirror the main subsystem boundaries:
 
-- `tests/GridForge.Tests/Grids` covers world behavior, manager behavior, voxel/grid state, scan cells, and neighbor logic
-- `tests/GridForge.Tests/Blockers` covers blocker application, stacking, removal, and reapply behavior
+- `tests/GridForge.Tests/Grids` covers world behavior, manager behavior,
+  voxel/grid state, scan cells, and neighbor logic
+- `tests/GridForge.Tests/Blockers` covers blocker application, stacking,
+  removal, and reapply behavior
+- `tests/GridForge.Tests/Diagnostics` covers diagnostic contracts, geometry,
+  physical queries, and dirty sessions
 - `tests/GridForge.Tests/Utility` covers tracing and logging
 - `tests/GridForge.Tests/Spatial` covers index and provider semantics
 
-Phase 4 also added explicit isolation coverage for:
+Isolation coverage includes:
 
 - multiple worlds loaded simultaneously with overlapping local coordinates
 - stale identity rejection after world teardown
@@ -46,7 +53,8 @@ Sparse storage coverage includes:
 - sparse construction from configured indices and masks
 - sparse hex construction from topology-local axial `(q, layer, r)` indices
 - missing in-bounds sparse voxel lookup
-- storage-neutral tracing, blockers, occupants, partitions, scans, and neighbor lookup
+- storage-neutral tracing, blockers, occupants, partitions, scans, and neighbor
+  lookup
 - explicit runtime sparse voxel add/remove safety rules
 
 Hex-prism topology coverage includes:
@@ -62,7 +70,8 @@ Hex-prism topology coverage includes:
 - hex line tracing and conservative bounds coverage
 - hex blocker apply/remove behavior
 - hex occupant registration and radius scans
-- sparse hex tracing, scan-cell coverage, blockers, occupants, scans, and runtime mutation
+- sparse hex tracing, scan-cell coverage, blockers, occupants, scans, and
+  runtime mutation
 
 ## Standard Test Commands
 
@@ -75,8 +84,12 @@ dotnet test GridForge.slnx --configuration Debug --no-build
 ## Coverage Notes
 
 ```bash
-dotnet test tests/GridForge.Tests/GridForge.Tests.csproj --configuration Debug --collect:"XPlat Code Coverage"
+dotnet test tests/GridForge.Tests/GridForge.Tests.csproj --configuration Release --collect:"XPlat Code Coverage" --settings tests/GridForge.Tests/coverlet.runsettings --results-directory artifacts/coverage
 ```
+
+The main-branch coverage workflow enforces full line, branch, and method
+coverage and publishes the report at
+[GridForge coverage](https://mrdav30.github.io/GridForge/coverage/).
 
 ## Test Design Expectations
 
@@ -96,6 +109,7 @@ dotnet run --project tests/GridForge.Benchmarks/GridForge.Benchmarks.csproj -c R
 dotnet run --project tests/GridForge.Benchmarks/GridForge.Benchmarks.csproj -c Release -f net8.0 -- hex-prism-topology --filter '*HexPrismTopologyBenchmarks*'
 dotnet run --project tests/GridForge.Benchmarks/GridForge.Benchmarks.csproj -c Release -f net8.0 -- grid-diagnostics --filter '*GridDiagnosticsBenchmarks*'
 dotnet run --project tests/GridForge.Benchmarks/GridForge.Benchmarks.csproj -c Release -f net8.0 -- neighbor-lookup --filter '*NeighborLookupBenchmarks*'
+dotnet run --project tests/GridForge.Benchmarks/GridForge.Benchmarks.csproj -c Release -f net8.0 -- grid-spatial-index --filter '*GridSpatialIndex*'
 ```
 
 The `sparse-voxel-grid` alias covers sparse construction density, configured and
@@ -115,9 +129,14 @@ surface those benchmarks protect.
 The `neighbor-lookup` alias covers stateless directed boundary lookup plus the
 unified neighbor resolver matrix: source-grid contacts, same-topology conjoined
 contacts, no mixed candidates nearby, pointy-top and flat-top mixed contacts,
-many nearby spatial-hash candidate grids, sparse targets with mostly missing
-candidate cells, and rectangular/hex direction-labeled caller-owned result
-paths.
+many nearby candidate grids, sparse targets with mostly missing candidate cells,
+and rectangular/hex direction-labeled caller-owned result paths.
+
+The `grid-spatial-index` alias covers threshold selection, grid-footprint
+scaling, mixed ordinary/oversized lookup, and many-oversized-grid scaling. For
+matched evidence, build once and run the compiled `Release/net8.0` benchmark DLL
+with the same aliases and filters, changing only `--artifacts` between the
+baseline, after, and confirmation roots.
 
 ## Benchmark Environment Behavior
 
@@ -126,4 +145,5 @@ paths.
 - suppresses logging by setting `GridForgeLogger.MinimumLevel` to `None`
 - creates or resets an explicit `GridWorld` between iterations
 - optionally clears GridForge and shared SwiftCollections pools
-- configures the world with the benchmark's requested voxel and spatial-hash settings
+- configures the world with the benchmark's requested voxel and ordinary-lookup
+  settings
